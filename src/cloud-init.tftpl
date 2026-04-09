@@ -1,0 +1,38 @@
+#cloud-config
+
+users:
+  - name: ${vm_username}
+    ssh-authorized-keys: ${ssh_pub_keys}
+    sudo: ['ALL=(ALL) NOPASSWD:ALL']
+    groups: sudo
+    shell: /bin/bash
+%{ if lamp }
+packages:
+  - jq
+write_files:
+  - content: |
+      <!DOCTYPE html>
+      <html>
+      <head><title>Coolest image</title></head>
+      <body>
+        <img src="${image_filename}" alt="Bucket image" width="100">
+      </body>
+      </html>
+    path: /var/www/html/index.html
+    permissions: '0644'
+    owner: 'www-data:www-data'
+  - content: |
+      #!/bin/bash
+      set -euo pipefail
+      METADATA_URL="http://169.254.169.254/computeMetadata/v1/instance/service-accounts/default/token"
+      TOKEN=$(curl -s -H "Metadata-Flavor: Google" "$METADATA_URL" | jq -r .access_token)
+      curl -s -H "Authorization: Bearer $TOKEN" "https://storage.yandexcloud.net/${bucket_name}/${image_filename}" --output /var/www/html/${image_filename}
+      chown www-data:www-data /var/www/html/${image_filename}
+      chmod 644 /var/www/html/${image_filename}
+      systemctl restart apache2
+    path: /usr/local/bin/fetch_image.sh
+    permissions: '0755'
+    owner: 'root:root'
+runcmd:
+  - ["/bin/bash", "/usr/local/bin/fetch_image.sh"]
+%{endif}
